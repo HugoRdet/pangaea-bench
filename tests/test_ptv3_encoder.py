@@ -27,6 +27,7 @@ def build(name, dataset="spacenet7", size=128):
     ("e1_ptv3_b", [1, 2, 4, 8, 16]),
     ("e1_litept_b", [1, 2, 4, 8, 16]),
     ("e1_litept_s4_b", [4, 8, 16, 32, 64]),
+    ("e1_ptv3_s4_b", [4, 8, 16, 32, 64]),
 ])
 def test_base_encoder(name, strides):
     cfg, enc, dec = build(name)
