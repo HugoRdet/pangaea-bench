@@ -1,7 +1,8 @@
 #!/bin/bash
 # E1 from-scratch benchmark: one run = one dataset x one encoder x one seed.
 #   scripts/e1/run_e1.sh DATASET ENCODER SEED [extra hydra overrides...]
-# DATASET in {spacenet7, sen1floods11, ai4smallfarms, pastis, mados, hlsburnscars}; ENCODER = an
+# DATASET in {spacenet7, sen1floods11, ai4smallfarms, pastis, mados, hlsburnscars,
+#   msa-crop-type, mcashew-plantation}; ENCODER = an
 # encoder config (e1_vit_b, e1_swin_b, e1_resnet_b, e1_unet_b, e1_ptv3_b,
 # e1_litept_b, e1_litept_s4_b, or the small tier). Needs DATA_ROOT and WORK_DIR.
 #
@@ -43,6 +44,14 @@ case $DATASET in
   hlsburnscars)   # 512 px HLS tiles: train on 256 crops, sliding-window inference
     DS=(dataset.root_path=$DATA_ROOT/hlsburnscars decoder=seg_unet_generic
         criterion=cross_entropy encoder.input_size=256) ;;
+  msa-crop-type)  # GEO-Bench m-SA-crop-type: 256 px S2 tiles, whole-tile inference
+    DS=(dataset.root_path=$DATA_ROOT/geobench/segmentation_v1.0/m-SA-crop-type
+        decoder=seg_unet_generic criterion=cross_entropy
+        test_batch_size=16 task.evaluator.inference_mode=whole) ;;
+  mcashew-plantation)  # GEO-Bench m-cashew-plant: 256 px S2 tiles, whole-tile inference
+    DS=(dataset.root_path=$DATA_ROOT/geobench/segmentation_v1.0/m-cashew-plant
+        decoder=seg_unet_generic criterion=cross_entropy
+        test_batch_size=16 task.evaluator.inference_mode=whole) ;;
   *) echo "unknown dataset $DATASET" >&2; exit 1 ;;
 esac
 
