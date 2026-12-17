@@ -144,7 +144,7 @@ class Pastis(RawGeoFMDataset):
             folds = [4]
         else:
             folds = [5]
-        self.modalities = ["s2", "aerial", "s1-asc"]
+        self.modalities = ["s2", "s1-asc"]
         self.nb_split = 1
 
         reference_date = "2018-09-01"
@@ -161,19 +161,34 @@ class Pastis(RawGeoFMDataset):
                 [self.meta_patch[self.meta_patch["Fold"] == f] for f in folds]
             )
 
+    def _load_frames(self, folder: str, name) -> torch.Tensor:
+        """Read only the frames the model sees from one (T, C, H, W) time series.
+
+        The array is memory-mapped, so the other dates (40-70 per patch) are never
+        read from disk; the frames are evenly spaced over the season in time order.
+        """
+        arr = np.load(
+            os.path.join(self.root_path, f"DATA_{folder}", f"{folder}_{name}.npy"),
+            mmap_mode="r",
+        )
+        n = arr.shape[0]
+        if self.multi_temporal == 1:
+            idx = [n - 1]  # last date
+        else:
+            idx = torch.linspace(0, n - 1, self.multi_temporal, dtype=torch.long).tolist()
+        return torch.from_numpy(np.ascontiguousarray(arr[idx])).to(torch.float32)
+
     def __getitem__(self, i: int) -> dict[str, torch.Tensor | dict[str, torch.Tensor]]:
         """Get the item at index i.
 
-        Args:
-            i (int): index of the item.
+        Returns {"image": {"optical": (C, T, H, W), "sar": (C, T, H, W)},
+        "target": (H, W), "metadata": dict}, or (C, H, W) images when
+        multi_temporal == 1.
 
-        Returns:
-            dict[str, torch.Tensor | dict[str, torch.Tensor]]: output dictionary follwing the format
-            {"image":
-                {"optical": torch.Tensor,
-                 "sar": torch.Tensor},
-            "target": torch.Tensor,
-             "metadata": dict}.
+        Reads only S2, S1 ascending and the labels, and only the selected dates.
+        The original loader also read the SPOT-6 tile (never returned) and every
+        date, and for series longer than 50 dates it first kept 50 random dates in
+        random order, so the frames were neither deterministic nor in time order.
         """
         line = self.meta_patch.iloc[i // (self.nb_split * self.nb_split)]
         name = line["ID_PATCH"]
@@ -183,189 +198,18 @@ class Pastis(RawGeoFMDataset):
                 os.path.join(self.root_path, "ANNOTATIONS/TARGET_" + str(name) + ".npy")
             )[0].astype(np.int32)
         )
-        output = {"label": label, "name": name}
+        optical = split_image(self._load_frames("S2", name), self.nb_split, part)
+        sar = split_image(self._load_frames("S1A", name), self.nb_split, part)
 
-        for modality in self.modalities:
-            if modality == "aerial":
-                with rasterio.open(
-                    os.path.join(
-                        self.root_path,
-                        "DATA_SPOT/PASTIS_SPOT6_RVB_1M00_2019/SPOT6_RVB_1M00_2019_"
-                        + str(name)
-                        + ".tif",
-                    )
-                ) as f:
-                    output["aerial"] = split_image(
-                        torch.FloatTensor(f.read()), self.nb_split, part
-                    )
-            elif modality == "s1-median":
-                modality_name = "s1a"
-                images = split_image(
-                    torch.from_numpy(
-                        np.load(
-                            os.path.join(
-                                self.root_path,
-                                "DATA_{}".format(modality_name.upper()),
-                                "{}_{}.npy".format(modality_name.upper(), name),
-                            )
-                        )
-                    ),
-                    self.nb_split,
-                    part,
-                ).to(torch.float32)
-                out, _ = torch.median(images, dim=0)
-                output[modality] = out
-            elif modality == "s2-median":
-                modality_name = "s2"
-                images = split_image(
-                    torch.from_numpy(
-                        np.load(
-                            os.path.join(
-                                self.root_path,
-                                "DATA_{}".format(modality_name.upper()),
-                                "{}_{}.npy".format(modality_name.upper(), name),
-                            )
-                        )
-                    ),
-                    self.nb_split,
-                    part,
-                ).to(torch.float32)
-                out, _ = torch.median(images, dim=0)
-                output[modality] = out
-            elif modality == "s1-4season-median":
-                modality_name = "s1a"
-                images = split_image(
-                    torch.from_numpy(
-                        np.load(
-                            os.path.join(
-                                self.root_path,
-                                "DATA_{}".format(modality_name.upper()),
-                                "{}_{}.npy".format(modality_name.upper(), name),
-                            )
-                        )
-                    ),
-                    self.nb_split,
-                    part,
-                ).to(torch.float32)
-                dates = prepare_dates(
-                    line["-".join(["dates", modality_name.upper()])],
-                    self.reference_date,
-                )
-                l = []
-                for i in range(4):
-                    mask = (dates >= 92 * i) & (dates < 92 * (i + 1))
-                    if sum(mask) > 0:
-                        r, _ = torch.median(images[mask], dim=0)
-                        l.append(r)
-                    else:
-                        l.append(
-                            torch.zeros(
-                                (images.shape[1], images.shape[-2], images.shape[-1])
-                            )
-                        )
-                output[modality] = torch.cat(l)
-            elif modality == "s2-4season-median":
-                modality_name = "s2"
-                images = split_image(
-                    torch.from_numpy(
-                        np.load(
-                            os.path.join(
-                                self.root_path,
-                                "DATA_{}".format(modality_name.upper()),
-                                "{}_{}.npy".format(modality_name.upper(), name),
-                            )
-                        )
-                    ),
-                    self.nb_split,
-                    part,
-                ).to(torch.float32)
-                dates = prepare_dates(
-                    line["-".join(["dates", modality_name.upper()])],
-                    self.reference_date,
-                )
-                l = []
-                for i in range(4):
-                    mask = (dates >= 92 * i) & (dates < 92 * (i + 1))
-                    if sum(mask) > 0:
-                        r, _ = torch.median(images[mask], dim=0)
-                        l.append(r)
-                    else:
-                        l.append(
-                            torch.zeros(
-                                (images.shape[1], images.shape[-2], images.shape[-1])
-                            )
-                        )
-                output[modality] = torch.cat(l)
-            else:
-                if len(modality) > 3:
-                    modality_name = modality[:2] + modality[3]
-                    output[modality] = split_image(
-                        torch.from_numpy(
-                            np.load(
-                                os.path.join(
-                                    self.root_path,
-                                    "DATA_{}".format(modality_name.upper()),
-                                    "{}_{}.npy".format(modality_name.upper(), name),
-                                )
-                            )
-                        ),
-                        self.nb_split,
-                        part,
-                    )
-                    output["_".join([modality, "dates"])] = prepare_dates(
-                        line["-".join(["dates", modality_name.upper()])],
-                        self.reference_date,
-                    )
-                else:
-                    output[modality] = split_image(
-                        torch.from_numpy(
-                            np.load(
-                                os.path.join(
-                                    self.root_path,
-                                    "DATA_{}".format(modality.upper()),
-                                    "{}_{}.npy".format(modality.upper(), name),
-                                )
-                            )
-                        ),
-                        self.nb_split,
-                        part,
-                    )
-                    output["_".join([modality, "dates"])] = prepare_dates(
-                        line["-".join(["dates", modality.upper()])], self.reference_date
-                    )
-                N = len(output[modality])
-                if N > 50:
-                    random_indices = torch.randperm(N)[:50]
-                    output[modality] = output[modality][random_indices]
-                    output["_".join([modality, "dates"])] = output[
-                        "_".join([modality, "dates"])
-                    ][random_indices]
-
-        optical_ts = rearrange(output["s2"], "t c h w -> c t h w")
-        sar_ts = rearrange(output["s1-asc"], "t c h w -> c t h w")
-
+        optical_ts = rearrange(optical, "t c h w -> c t h w")
+        sar_ts = rearrange(sar, "t c h w -> c t h w")
         if self.multi_temporal == 1:
-            # we only take the last frame
-            optical_ts = optical_ts[:, -1]
-            sar_ts = sar_ts[:, -1]
-        else:
-            # select evenly spaced samples
-            optical_indexes = torch.linspace(
-                0, optical_ts.shape[1] - 1, self.multi_temporal, dtype=torch.long
-            )
-            sar_indexes = torch.linspace(
-                0, sar_ts.shape[1] - 1, self.multi_temporal, dtype=torch.long
-            )
-
-            optical_ts = optical_ts[:, optical_indexes]
-            sar_ts = sar_ts[:, sar_indexes]
+            optical_ts = optical_ts[:, 0]
+            sar_ts = sar_ts[:, 0]
 
         return {
-            "image": {
-                "optical": optical_ts.to(torch.float32),
-                "sar": sar_ts.to(torch.float32),
-            },
-            "target": output["label"].to(torch.int64),
+            "image": {"optical": optical_ts, "sar": sar_ts},
+            "target": label.to(torch.int64),
             "metadata": {"filename": str(line["ID_PATCH"])},
         }
 
