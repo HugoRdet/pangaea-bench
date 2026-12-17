@@ -12,7 +12,7 @@
 set -euo pipefail
 DATASET=$1; ENCODER=$2; SEED=$3; shift 3
 : "${DATA_ROOT:?set DATA_ROOT}" "${WORK_DIR:?set WORK_DIR}"
-NPROC=${NPROC:-1}
+NPROC=${NPROC:-1}  # NUM_WORKERS (default 8): data workers per run
 
 COMMON=(
   --config-name=train task=segmentation
@@ -21,7 +21,7 @@ COMMON=(
   task.trainer.precision=bfp16 task.evaluator.precision=bfp16
   task.trainer.eval_interval=1
   dataset.auto_download=False
-  work_dir=$WORK_DIR num_workers=8 test_num_workers=8
+  work_dir=$WORK_DIR num_workers=${NUM_WORKERS:-8} test_num_workers=${NUM_WORKERS:-8}
 )
 case $DATASET in
   spacenet7)      # 256 px tiles = crop size: whole-tile inference in batches
