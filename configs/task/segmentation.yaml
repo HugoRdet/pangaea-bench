@@ -31,6 +31,7 @@ evaluator:
   wandb_offline: ${wandb_offline}
   wandb_offline_sync_communication_dir: ${wandb_offline_sync_communication_dir}
   inference_mode: sliding
+  precision: fp32  # inference autocast: fp32, fp16 or bfp16 (as trainer.precision)
   sliding_inference_batch: 8
   # visualization — overridden at test time via test.yaml or CLI
   save_predictions: false

@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import os
 import time
@@ -580,6 +581,7 @@ class SegEvaluator(Evaluator):
         rgb_bands: list[int] | None = None,
         overwrite: bool = True,
         vizus_to_wandb: bool = True,
+        precision: str = "fp32",
     ):
         super().__init__(
             val_loader,
@@ -593,9 +595,22 @@ class SegEvaluator(Evaluator):
             save_predictions, save_visualizations, save_output_dir,
             max_samples_to_visualize, rgb_bands, overwrite, vizus_to_wandb,
         )
+        # autocast for inference, same names as the trainer (fp32, fp16, bfp16)
+        assert precision in ("fp32", "fp16", "bfp16"), f"Invalid precision {precision}"
+        self.precision = precision
+
+    def _autocast(self):
+        if self.precision == "fp32":
+            return contextlib.nullcontext()
+        dtype = torch.float16 if self.precision == "fp16" else torch.bfloat16
+        return torch.autocast(device_type=self.device.type, dtype=dtype)
 
     @torch.no_grad()
     def evaluate(self, model, model_name="model", model_ckpt_path=None):
+        with self._autocast():
+            return self._evaluate(model, model_name, model_ckpt_path)
+
+    def _evaluate(self, model, model_name="model", model_ckpt_path=None):
         t = time.time()
         self.visualizer.set_step_tag(model_name)
 
