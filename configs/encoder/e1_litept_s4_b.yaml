@@ -1,0 +1,19 @@
+# E1 from-scratch encoder, base tier (~86M encoder params). See pangaea/encoders/ptv3_encoder.py.
+# Needs the point_transformer_v3 package: uv pip install -e /path/to/PointTransformerV3
+# LitePT with a 4x4 stride-4 patch stem (levels at strides 4..64), same backbone as e1_litept_b.
+_target_: pangaea.encoders.ptv3_encoder.PTv3Scratch
+encoder_weights: null
+download_url: null
+input_bands: ${dataset.bands}
+input_size: ${dataset.img_size}
+stem_stride: 4
+stem: conv
+norm: ln
+lite: true
+conv_levels: 3
+enc_channels: [64, 128, 256, 512, 768]
+enc_depths: [2, 2, 6, 14, 4]
+head_dim: 32
+patch_size: 1024
+drop_path: 0.0
+precision: fp32
