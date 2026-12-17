@@ -91,8 +91,10 @@ class Trainer:
         self.enable_mixed_precision = precision != "fp32"
         self.precision = torch.float16 if (precision == "fp16") else torch.bfloat16
         # self.scaler = torch.GradScaler("cuda", enabled=self.enable_mixed_precision)
-        self.scaler = torch.cuda.amp.GradScaler(
-            "cuda", enabled=self.enable_mixed_precision
+        # torch.cuda.amp.GradScaler took "cuda" as init_scale and crashed at the first
+        # backward; loss scaling is only needed for fp16 (bf16 has fp32's range)
+        self.scaler = torch.amp.GradScaler(
+            "cuda", enabled=self.enable_mixed_precision and precision == "fp16"
         )
 
         self.start_epoch = 0
