@@ -402,7 +402,8 @@ class SN7MAPPING(AbstractSN7):
         image = image[:, i:i + self.img_size, j:j + self.img_size]
         target = target[i:i + self.img_size, j:j + self.img_size]
 
-        image = torch.from_numpy(image)
+        # (C, H, W) -> (C, T=1, H, W), as the preprocessors expect
+        image = torch.from_numpy(image).unsqueeze(1)
         target = torch.from_numpy(target)
         # weight = torch.empty(target.shape)
         # for i, freq in enumerate(self.distribution):
