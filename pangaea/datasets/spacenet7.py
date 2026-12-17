@@ -14,6 +14,7 @@ import gdown
 import json
 from glob import glob
 import rasterio
+import rasterio.windows
 import numpy as np
 
 import torch
@@ -211,21 +212,46 @@ class AbstractSN7(RawGeoFMDataset):
     def __len__(self) -> int:
         pass
 
-    def load_planet_mosaic(self, aoi_id: str, year: int, month: int) -> np.ndarray:
+    def _read(self, file, tile: tuple[int, int] | None, indexes=None) -> np.ndarray:
+        """Reads a mosaic resampled to sn7_img_size, or only the tile at (i, j).
+
+        Most mosaics are exactly sn7_img_size wide; for those the tile is read
+        with a window, which gives the same pixels as reading the whole image
+        and cropping, at a fraction of the I/O. The few 1023 px mosaics are still
+        read whole and resampled, so pixels are unchanged for every file.
+        """
+        n = self.sn7_img_size
+        with rasterio.open(str(file), mode='r') as src:
+            if tile is not None and src.width == n and src.height == n:
+                i, j = tile
+                window = rasterio.windows.Window(j, i, self.img_size, self.img_size)
+                return src.read(indexes, window=window)
+            img = src.read(
+                indexes,
+                out_shape=(src.count if indexes is None else len(indexes), n, n),
+                resampling=rasterio.enums.Resampling.nearest,
+            )
+        if tile is not None:
+            i, j = tile
+            img = img[:, i:i + self.img_size, j:j + self.img_size]
+        return img
+
+    def load_planet_mosaic(
+        self, aoi_id: str, year: int, month: int, tile: tuple[int, int] | None = None
+    ) -> np.ndarray:
         folder = self.root_path / 'train' / aoi_id / 'images_masked'
         file = folder / f'global_monthly_{year}_{month:02d}_mosaic_{aoi_id}.tif'
-        with rasterio.open(str(file), mode='r') as src:
-            img = src.read(out_shape=(self.sn7_img_size, self.sn7_img_size), resampling=rasterio.enums.Resampling.nearest)
-        # 4th band (last oen) is alpha band
-        img = img[:-1]
+        # bands 1-3 are RGB, band 4 is alpha
+        img = self._read(file, tile, indexes=[1, 2, 3])
         return img.astype(np.float32)
 
-    def load_building_label(self, aoi_id: str, year: int, month: int) -> np.ndarray:
+    def load_building_label(
+        self, aoi_id: str, year: int, month: int, tile: tuple[int, int] | None = None
+    ) -> np.ndarray:
         folder = self.root_path / 'train' / aoi_id / 'labels_raster'
         file = folder / f'global_monthly_{year}_{month:02d}_mosaic_{aoi_id}_Buildings.tif'
-        with rasterio.open(str(file), mode='r') as src:
-            label = src.read(out_shape=(self.sn7_img_size, self.sn7_img_size), resampling=rasterio.enums.Resampling.nearest)
-        label = (label > 0).squeeze()
+        label = self._read(file, tile, indexes=[1])
+        label = (label > 0)[0]
         return label.astype(np.int64)
 
     def load_change_label(self, aoi_id: str, year_t1: int, month_t1: int, year_t2: int, month_t2) -> np.ndarray:
@@ -394,13 +420,10 @@ class SN7MAPPING(AbstractSN7):
         aoi_id, year, month = item['aoi_id'], int(item['year']), int(item['month'])
         filename = f"{aoi_id}_{year}_{month}_{item['i']}_{item['j']}"
 
-        image = self.load_planet_mosaic(aoi_id, year, month)
-        target = self.load_building_label(aoi_id, year, month)
-
-        # cut to tile
-        i, j = item['i'], item['j']
-        image = image[:, i:i + self.img_size, j:j + self.img_size]
-        target = target[i:i + self.img_size, j:j + self.img_size]
+        # read only the tile
+        tile = (item['i'], item['j'])
+        image = self.load_planet_mosaic(aoi_id, year, month, tile)
+        target = self.load_building_label(aoi_id, year, month, tile)
 
         # (C, H, W) -> (C, T=1, H, W), as the preprocessors expect
         image = torch.from_numpy(image).unsqueeze(1)
