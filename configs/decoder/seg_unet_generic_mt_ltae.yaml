@@ -1,0 +1,12 @@
+# Backbone-agnostic UNet decoder for multi-temporal data: the encoder runs on
+# each frame, then one L-TAE per level fuses the frames before decoding.
+_target_: pangaea.decoders.unet_generic.SegMTUNetGeneric
+
+encoder: null
+num_classes: ${dataset.num_classes}
+finetune: ${finetune}
+multi_temporal: ${dataset.multi_temporal}
+multi_temporal_strategy: ltae
+
+widths: [32, 32, 64, 128, 256, 512, 512]
+upsample_mode: bilinear

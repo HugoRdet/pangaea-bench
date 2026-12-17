@@ -1,0 +1,11 @@
+# Backbone-agnostic UNet decoder (see pangaea/decoders/unet_generic.py).
+# Works with any encoder; decodes back to full input resolution.
+_target_: pangaea.decoders.unet_generic.SegUNetGeneric
+
+encoder: null
+num_classes: ${dataset.num_classes}
+finetune: ${finetune}
+
+# decoder width at stride 1, 2, 4, 8, 16, 32, 64 (fixed for every backbone)
+widths: [32, 32, 64, 128, 256, 512, 512]
+upsample_mode: bilinear
