@@ -1,0 +1,42 @@
+#!/bin/bash
+# E1 from-scratch benchmark: one run = one dataset x one encoder x one seed.
+#   scripts/e1/run_e1.sh DATASET ENCODER SEED [extra hydra overrides...]
+# DATASET in {spacenet7, sen1floods11, ai4smallfarms, pastis}; ENCODER = an
+# encoder config (e1_vit_b, e1_swin_b, e1_resnet_b, e1_unet_b, e1_ptv3_b,
+# e1_litept_b, e1_litept_s4_b, or the small tier). Needs DATA_ROOT and WORK_DIR.
+#
+# Fixed for every model (fairness): generic UNet decoder, every band of every
+# modality, bf16 AMP for training and inference, validation every epoch,
+# PANGAEA's default optimizer / schedule / epochs (recipe still to be tuned).
+set -euo pipefail
+DATASET=$1; ENCODER=$2; SEED=$3; shift 3
+: "${DATA_ROOT:?set DATA_ROOT}" "${WORK_DIR:?set WORK_DIR}"
+NPROC=${NPROC:-1}
+
+COMMON=(
+  --config-name=train task=segmentation
+  dataset=$DATASET encoder=$ENCODER finetune=True seed=$SEED
+  preprocessing=seg_default
+  task.trainer.precision=bfp16 task.evaluator.precision=bfp16
+  task.trainer.eval_interval=1
+  dataset.auto_download=False
+  work_dir=$WORK_DIR num_workers=8 test_num_workers=8
+)
+case $DATASET in
+  spacenet7)      # 256 px tiles = crop size: whole-tile inference in batches
+    DS=(dataset.root_path=$DATA_ROOT/spacenet7 decoder=seg_unet_generic criterion=dice
+        test_batch_size=16 task.evaluator.inference_mode=whole) ;;
+  ai4smallfarms)  # 496 px tiles: train on 256 crops, sliding-window inference
+    DS=(dataset.root_path=$DATA_ROOT/ai4smallfarms decoder=seg_unet_generic criterion=dice
+        encoder.input_size=256 data_replicate=2) ;;
+  sen1floods11)   # 512 px tiles: train on 256 crops, sliding-window inference
+    DS=(dataset.root_path=$DATA_ROOT/sen1floods11_v1.1 decoder=seg_unet_generic
+        criterion=cross_entropy encoder.input_size=256) ;;
+  pastis)         # 6 dates at native 128 px; encoder per date, one L-TAE per level
+    DS=(dataset.root_path=$DATA_ROOT/PASTIS-HD decoder=seg_unet_generic_mt_ltae
+        criterion=cross_entropy encoder.input_size=128
+        test_batch_size=16 task.evaluator.inference_mode=whole) ;;
+  *) echo "unknown dataset $DATASET" >&2; exit 1 ;;
+esac
+
+exec torchrun --nnodes=1 --nproc_per_node=$NPROC pangaea/run.py "${COMMON[@]}" "${DS[@]}" "$@"
