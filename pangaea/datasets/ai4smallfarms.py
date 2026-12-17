@@ -98,8 +98,17 @@ class AI4SmallFarms(RawGeoFMDataset):
         self.split = split
         self.image_dir = self.root_path.joinpath(f"sentinel-2-asia/{split}/images")
         self.mask_dir = self.root_path.joinpath(f"sentinel-2-asia/{split}/masks")
-        self.image_list = sorted(glob(str(self.image_dir.joinpath("*.tif"))))
-        self.mask_list = sorted(glob(str(self.mask_dir.joinpath("*.tif"))))
+        # pair images and masks by filename: the release has images without a
+        # mask (train/5_cambodia, val/9_cambodia), so pairing by sorted position
+        # silently shifted every later mask by one
+        images = sorted(glob(str(self.image_dir.joinpath("*.tif"))))
+        self.image_list = [
+            p for p in images if self.mask_dir.joinpath(pathlib.Path(p).name).exists()
+        ]
+        self.mask_list = [
+            str(self.mask_dir.joinpath(pathlib.Path(p).name)) for p in self.image_list
+        ]
+        self.n_unlabeled = len(images) - len(self.image_list)
 
     def __len__(self):
         return len(self.image_list)
