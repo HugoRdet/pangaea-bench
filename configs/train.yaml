@@ -16,6 +16,7 @@ test_batch_size: 1
 # EXPERIMENT
 finetune: false
 ckpt_dir: null
+resume_from: null  # training checkpoint to resume from (checkpoint_<epoch>.pth)
 limited_label_train: 1
 limited_label_val: 1
 limited_label_strategy: stratified  # Options: stratified, oversampled, random

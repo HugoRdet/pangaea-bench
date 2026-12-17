@@ -1,6 +1,7 @@
 import hashlib
 import os as os
 import pathlib
+import shutil
 import pprint
 import time
 
@@ -355,9 +356,15 @@ def main(cfg: DictConfig) -> None:
             exp_dir=exp_dir,
             device=device,
         )
-        # resume training if model_checkpoint is provided
-        if cfg.ckpt_dir is not None:
-            trainer.load_model(cfg.ckpt_dir)
+        # resume training from a training checkpoint (model, optimizer, scheduler,
+        # scaler, epoch), e.g. after a job hit its walltime: resume_from=<.pth>
+        if cfg.get("resume_from"):
+            trainer.load_model(cfg.resume_from)
+            # carry the pre-resume best checkpoint over, so the test still uses the
+            # best epoch overall if no later epoch beats it
+            prev_best = pathlib.Path(cfg.resume_from).parent / "checkpoint__best.pth"
+            if prev_best.exists() and rank == 0:
+                shutil.copy(prev_best, exp_dir / "checkpoint__best.pth")
 
         trainer.train()
 

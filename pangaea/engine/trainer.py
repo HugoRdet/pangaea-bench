@@ -217,6 +217,7 @@ class Trainer:
             "lr_scheduler": self.lr_scheduler.state_dict(),
             "scaler": self.scaler.state_dict(),
             "epoch": epoch,
+            "best_metric": self.best_metric,
         }
         return checkpoint
 
@@ -263,6 +264,8 @@ class Trainer:
             self.lr_scheduler.load_state_dict(model_dict["lr_scheduler"])
             self.scaler.load_state_dict(model_dict["scaler"])
             self.start_epoch = model_dict["epoch"] + 1
+            if "best_metric" in model_dict:  # keep comparing against the pre-resume best
+                self.best_metric = model_dict["best_metric"]
         else:
             self.model.module.load_state_dict(model_dict)
             self.start_epoch = 0
