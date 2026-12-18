@@ -105,6 +105,50 @@ class Rope2d(nn.Module):
         return f"head_dim={self.head_dim}, base={self.base:g}, unit={self.unit:g}"
 
 
+class PointRope(nn.Module):
+    """Official LitePT PointROPE (prs-eth/LitePT, libs/pointrope/pointrope_torch.py):
+    each head splits into three equal x / y / z parts, each rotated by that
+    coordinate with frequencies ``base ** (-2i / D)``, D = head_dim / 3. Our
+    rasters put every point at z = 0, so the z third is left unrotated. Use it
+    when head_dim is a multiple of 6 but not of 4 (LitePT-L: 18 = 6 / 6 / 6).
+    Same call as ``Rope2d``."""
+
+    inv_freq: torch.Tensor
+
+    def __init__(self, head_dim, base=100.0, unit=1.0):
+        super().__init__()
+        if head_dim % 6:
+            raise ValueError(f"PointROPE needs head_dim divisible by 6, got {head_dim}")
+        self.head_dim = int(head_dim)
+        self.base = float(base)
+        self.unit = float(unit)
+        d = self.head_dim // 3
+        self.register_buffer(
+            "inv_freq", 1.0 / (self.base ** (torch.arange(0, d, 2).float() / d))
+        )
+
+    @staticmethod
+    def _rot_half(x):
+        a, b = x.chunk(2, dim=-1)
+        return torch.cat([-b, a], dim=-1)
+
+    def forward(self, qkv, coord):
+        hd, d = self.head_dim, self.head_dim // 3
+        pos = coord[:, :3].float() / self.unit
+        ang = [pos[:, i : i + 1] * self.inv_freq for i in range(3)]
+        ang = torch.cat([torch.cat([a, a], dim=-1) for a in ang], dim=-1)[:, None, None, :]
+        cos, sin = ang.cos(), ang.sin()
+        t = qkv.unflatten(1, (3, -1, hd))
+        qk, v = t[:, :2], t[:, 2:]
+        parts = qk.float().split(d, dim=-1)
+        rotated = torch.cat([self._rot_half(p) for p in parts], dim=-1)
+        qk = qk.float() * cos + rotated * sin
+        return torch.cat([qk.to(qkv.dtype), v], dim=1).flatten(1)
+
+    def extra_repr(self):
+        return f"head_dim={self.head_dim}, base={self.base:g}, unit={self.unit:g}, split=xyz"
+
+
 def shifted_window_forward(self, x, grid, order):
     """Swin-style shifted windows on a dense raster level (Atomizer's
     ``ShiftedWindowAttention.forward``); falls back to serialized attention
@@ -186,6 +230,9 @@ class PTv3Scratch(Encoder):
         drop_path: largest drop-path rate.
         lite: LitePT blocks (see module doc); conv_levels sets L_c.
         rope: "2d" puts 2D RoPE in every attention block (LitePT always does).
+        rope_split: "xy" = head split in x / y halves (``Rope2d``, head_dim % 4);
+            "xyz" = official LitePT PointROPE, x / y / z thirds (``PointRope``,
+            head_dim % 6), needed by LitePT-L's 18-dim heads.
         cpe: False removes the CPE from every block (ablation).
         shift_windows: every second block attends in shifted square windows.
         precision: the package's autocast ("fp32" keeps all models in fp32).
@@ -209,6 +256,7 @@ class PTv3Scratch(Encoder):
         conv_levels: int = 3,
         rope: str | None = None,
         rope_base: float = 100.0,
+        rope_split: str = "xy",
         cpe: bool = True,
         shift_windows: bool = False,
         orders: list[str] = ("z", "z-trans", "hilbert", "hilbert-trans"),
@@ -279,7 +327,8 @@ class PTv3Scratch(Encoder):
             if lite:
                 blk.cpe = NoCpe()
             if lite or rope == "2d":
-                blk.attn.rope = Rope2d(blk.attn.head_dim, base=rope_base, unit=1.0)
+                rope_cls = {"xy": Rope2d, "xyz": PointRope}[rope_split]
+                blk.attn.rope = rope_cls(blk.attn.head_dim, base=rope_base, unit=1.0)
         if shift_windows:
             win = int(round(patch_size**0.5))
             assert win * win == patch_size, "shift_windows needs a square patch_size"

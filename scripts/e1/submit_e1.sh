@@ -9,7 +9,7 @@
 set -euo pipefail
 : "${DATA_ROOT:?}" "${WORK_DIR:?}" "${VENV:?}"
 DATASETS=${DATASETS:-"spacenet7 sen1floods11 ai4smallfarms pastis"}
-ENCODERS=${ENCODERS:-"e1_vit_b e1_swin_b e1_resnet_b e1_unet_b e1_ptv3_b e1_ptv3_s4_b e1_litept_b e1_litept_s4_b"}
+ENCODERS=${ENCODERS:-"e1_vit_b e1_swin_b e1_resnet_b e1_unet_b e1_ptv3_b e1_ptv3_s4_b e1_litept_l e1_litept_l_s4"}
 SEEDS=${SEEDS:-"0 1 2"}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$WORK_DIR/oar"

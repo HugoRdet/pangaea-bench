@@ -4,7 +4,8 @@
 # DATASET in {spacenet7, sen1floods11, ai4smallfarms, pastis, mados, hlsburnscars,
 #   msa-crop-type, mcashew-plantation}; ENCODER = an
 # encoder config (e1_vit_b, e1_swin_b, e1_resnet_b, e1_unet_b, e1_ptv3_b,
-# e1_litept_b, e1_litept_s4_b, or the small tier). Needs DATA_ROOT and WORK_DIR.
+# e1_litept_l, e1_litept_l_s4, or the small tier; e1_litept_b / _s4_b are the
+# superseded custom LitePT Base). Needs DATA_ROOT and WORK_DIR.
 #
 # Fixed for every model (fairness): generic UNet decoder, every band of every
 # modality, bf16 AMP for training and inference, validation every epoch,
