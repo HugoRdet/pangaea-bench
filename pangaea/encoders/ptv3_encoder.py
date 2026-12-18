@@ -209,6 +209,19 @@ def _window_plan(grid, window, shift):
     return plan
 
 
+def _release_grid(grid):
+    """Drop the index tables of a cached grid chain (level 0 and the coarse grids it caches)."""
+    seen = set()
+    stack = [grid]
+    while stack:
+        g = stack.pop()
+        if g is None or id(g) in seen:
+            continue
+        seen.add(id(g))
+        stack += [v for v in g.cache.values() if type(v) is type(g)]
+        g.cache.clear()
+
+
 # ----------------------------------------------------------------------------
 # Encoder
 # ----------------------------------------------------------------------------
@@ -236,6 +249,11 @@ class PTv3Scratch(Encoder):
         cpe: False removes the CPE from every block (ablation).
         shift_windows: every second block attends in shifted square windows.
         precision: the package's autocast ("fp32" keeps all models in fp32).
+        cache_grids: keep each input shape's point grid (serialization orders,
+            kernel maps, poolings, attention patches) across forwards; rasters
+            always give the same layout for a given (B, H, W).
+        max_cached_grids: shapes kept (oldest dropped first), e.g. train batch,
+            last partial batch, eval batch.
         output_levels: which stages to return (default: all).
     """
 
@@ -263,6 +281,8 @@ class PTv3Scratch(Encoder):
         shuffle_orders: bool = True,
         precision: str = "fp32",
         output_levels: list[int] | None = None,
+        cache_grids: bool = True,
+        max_cached_grids: int = 4,
         encoder_weights: str | None = None,
         download_url: str | None = None,
     ):
@@ -284,6 +304,9 @@ class PTv3Scratch(Encoder):
         )
         self.output_strides = [stem_stride * 2**i for i in output_levels]
         self.stem_stride = stem_stride
+        self.cache_grids = cache_grids
+        self.max_cached_grids = max_cached_grids
+        self._grid_cache: dict = {}  # (B, H, W, device) -> level-0 PointGrid
         in_ch = sum(len(b) for b in input_bands.values())
 
         if stem_stride == 1:
@@ -350,18 +373,43 @@ class PTv3Scratch(Encoder):
         offset = torch.arange(1, B + 1, device=x.device) * (H * W)
         return {"feat": feat.float(), "grid_coord": grid_coord, "offset": offset}, (B, H, W)
 
+    def _level0_grid(self, x: torch.Tensor):
+        """Level-0 grid and point features of a (B, C, H, W) raster.
+
+        The point layout of a raster depends only on (B, H, W): the coordinates,
+        the coarser grids, every serialization order, the kernel maps and the
+        attention patches are the same at every call. With ``cache_grids`` the
+        level-0 ``PointGrid`` (whose ``cache`` holds all of those, built lazily
+        on first use) is kept per (B, H, W, device) and reused, so they are
+        computed once instead of at every forward. The orders drawn per forward
+        (``shuffle_orders``) still change: each order's tables are cached by name.
+        """
+        B, C, H, W = x.shape
+        feat = x.permute(0, 2, 3, 1).reshape(B * H * W, C).float()
+        key = (B, H, W, x.device)
+        if self.cache_grids and key in self._grid_cache:
+            self._grid_cache[key] = grid = self._grid_cache.pop(key)  # most recent last
+            return grid, feat
+        point, _ = self._points(x)
+        grid, feat = self.backbone._level0(point)
+        if self.cache_grids:
+            self._grid_cache[key] = grid
+            while len(self._grid_cache) > self.max_cached_grids:  # oldest first
+                _release_grid(self._grid_cache.pop(next(iter(self._grid_cache))))
+        return grid, feat
+
     def forward(self, image):
         xs = [v.squeeze(2) if v.dim() == 5 else v for v in image.values()]
         x = torch.cat(xs, dim=1)
         if self.patch_embed is not None:
             x = self.patch_embed(x)
-        point, (B, H, W) = self._points(x)
+        B, _, H, W = x.shape
 
         _, _, _, _, Level, _release = _import_ptv3()
         bb = self.backbone
         device = x.device
         with bb._autocast(device):
-            grid, feat = bb._level0(point)
+            grid, feat = self._level0_grid(x)
             levels = bb._forward_levels(Level(feat, grid), None)
 
         outputs = []
@@ -370,17 +418,21 @@ class PTv3Scratch(Encoder):
             g = level.grid
             s = 2**lv
             Hl, Wl = -(-H // s), -(-W // s)
-            gc = g.grid_coord.long()
-            b = g.batch_index().long()
-            if gc.shape[0] != B * Hl * Wl:
-                raise RuntimeError(
-                    f"level {lv}: {gc.shape[0]} cells, expected a dense {B}x{Hl}x{Wl} grid"
-                )
-            flat = (b * Hl + gc[:, 1]) * Wl + gc[:, 0]
+            flat = g.cache.get(("dense_index", Hl, Wl))
+            if flat is None:
+                gc = g.grid_coord.long()
+                b = g.batch_index().long()
+                if gc.shape[0] != B * Hl * Wl:
+                    raise RuntimeError(
+                        f"level {lv}: {gc.shape[0]} cells, expected a dense {B}x{Hl}x{Wl} grid"
+                    )
+                flat = (b * Hl + gc[:, 1]) * Wl + gc[:, 0]
+                g.cache[("dense_index", Hl, Wl)] = flat
             f = level.feat.float()
             dense = f.new_zeros(B * Hl * Wl, f.shape[1]).index_copy(0, flat, f)
             outputs.append(dense.view(B, Hl, Wl, -1).permute(0, 3, 1, 2).contiguous())
-        _release(levels)
+        if not self.cache_grids:
+            _release(levels)  # frees the index tables now; a cached grid keeps them
         return outputs
 
     def load_encoder_weights(self, logger: Logger) -> None:
