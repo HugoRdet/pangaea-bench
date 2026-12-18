@@ -94,13 +94,18 @@ class SegUNetGeneric(Decoder):
         # ---- 1. channels and strides of each encoder level ----
         level_channels, level_strides = self._probe_encoder(in_channels, probe_size)
 
-        # non-pyramid encoders (ViT): same rescaling neck as UPerNet
+        # non-pyramid encoders (ViT): same rescaling neck as UPerNet. The neck
+        # always targets the patch-16 pyramid (strides 4, 8, 16, 32), so a
+        # finer-patch ViT feeds the decoder at the same strides: patch 16 ->
+        # x4, x2, x1, x0.5; patch 8 -> x2, x1, x0.5, x0.25; patch 4 -> x1,
+        # x0.5, x0.25, x0.125.
         if getattr(self.encoder, "pyramid_output", True):
             self.neck = None
         else:
             n = len(level_channels)
             scales = [4, 2, 1, 0.5]
-            rescales = [scales[int(i / n * 4)] for i in range(n)]
+            targets = [16 / scales[int(i / n * 4)] for i in range(n)]
+            rescales = [s / t for s, t in zip(level_strides, targets)]
             self.neck = Feature2Pyramid(embed_dim=level_channels, rescales=rescales)
             level_strides = [s / r for s, r in zip(level_strides, rescales)]
 

@@ -1,0 +1,16 @@
+# E1 from-scratch encoder, base tier (see docs in pangaea/encoders/scratch_encoders.py).
+# ViT-B at patch size 8 (same weights shapes as e1_vit_b except the patch embedding);
+# the decoder neck rescales its stride-8 maps to strides 4, 8, 16, 32 like ViT-B/16.
+# Attention is timm's fused SDPA (flash kernel under bf16).
+# Tiers: base ~86M encoder params (matched within 10%, reused for E5 distillation),
+# small ~21-28M (overfitting control on SpaceNet 7).
+_target_: pangaea.encoders.scratch_encoders.ViTScratch
+encoder_weights: null
+download_url: null
+input_bands: ${dataset.bands}
+input_size: ${dataset.img_size}
+patch_size: 8
+embed_dim: 768
+depth: 12
+num_heads: 12
+output_layers: [3, 5, 7, 11]

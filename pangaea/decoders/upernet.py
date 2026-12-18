@@ -884,6 +884,8 @@ class Feature2Pyramid(nn.Module):
                 self.ops.append(nn.MaxPool2d(kernel_size=2, stride=2))
             elif k == 0.25:
                 self.ops.append(nn.MaxPool2d(kernel_size=4, stride=4))
+            elif k == 0.125:
+                self.ops.append(nn.MaxPool2d(kernel_size=8, stride=8))
             else:
                 raise KeyError(f"invalid {k} for feature2pyramid")
 
