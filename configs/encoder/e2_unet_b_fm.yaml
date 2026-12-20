@@ -1,0 +1,11 @@
+# E2 Part A, compute-matched UNet: E1 UNet-B (same 5-level layout, strides 1-16, DoubleConv
+# blocks, max-pool downsampling) with every width scaled by 80/192, so that encoder + decoder
+# cost ~55 GFLOPs at 256 px, like the stride-1 ladder rungs (50-59), instead of 273.
+# Params drop accordingly (14.7M encoder vs 84.7M).
+_target_: pangaea.encoders.unet_encoder.UNet
+encoder_weights: null
+download_url: null
+input_bands: ${dataset.bands}
+input_size: ${dataset.img_size}
+topology: [80, 160, 320, 640]
+output_dim: [80, 160, 320, 640]
