@@ -1,0 +1,19 @@
+# E2 Part A, side run (PE 2x2): e2_vit_b_cs with NO positional embedding. ViT-B/16 whose patchify tokenizer is replaced by a conv stem
+# (Xiao et al. 2021, ViT_C-18GF stem: 3x3 convs 64,128,128,256,256,512, strides 2,2,1,2,1,2,
+# then 1x1 to 768). Tokens land on the same 16x16-stride grid. One transformer block removed
+# (12 -> 11) to compensate, as in the paper. Fixed sin-cos PE, global attention, cls token.
+_target_: pangaea.encoders.ladder_encoders.FlatLadder
+encoder_weights: null
+download_url: null
+input_bands: ${dataset.bands}
+input_size: ${dataset.img_size}
+tokenizer: convstem
+stem_channels: [64, 128, 128, 256, 256, 512]
+stem_strides: [2, 2, 1, 2, 1, 2]
+pos_embed: none
+mixer: global
+patch_size: 16
+embed_dim: 768
+depth: 11
+num_heads: 12
+output_layers: [2, 4, 6, 10]

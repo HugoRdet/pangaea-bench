@@ -1,0 +1,17 @@
+# E2 Part A, step "attn -> conv": e2_swin_b_cs_s1 with every windowed-attention sub-layer
+# replaced by a 3x3 conv (groups 2, so weights per position 4.5 C^2 vs attention's 4 C^2).
+# Stem, patch merging, widths, depths, LayerNorms, MLPs and residuals unchanged.
+_target_: pangaea.encoders.ladder_encoders.HierLadder
+encoder_weights: null
+download_url: null
+input_bands: ${dataset.bands}
+input_size: ${dataset.img_size}
+stem: convstem
+stem_stride: 1
+stem_channels: [32]
+stem_strides: [1]
+mixer: conv
+conv_groups: 2
+dims: [32, 64, 128, 256, 512, 1024]
+depths: [2, 2, 2, 2, 18, 2]
+num_heads: [1, 2, 4, 8, 16, 32]

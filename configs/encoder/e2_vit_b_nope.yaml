@@ -1,0 +1,15 @@
+# E2 Part A (ViT -> UNet ladder), side run: E1 ViT-B/16 (patchify) with no positional embedding.
+# Same as e1_vit_b except pos_embed. See pangaea/encoders/ladder_encoders.py.
+_target_: pangaea.encoders.ladder_encoders.FlatLadder
+encoder_weights: null
+download_url: null
+input_bands: ${dataset.bands}
+input_size: ${dataset.img_size}
+tokenizer: patchify
+pos_embed: none
+mixer: global
+patch_size: 16
+embed_dim: 768
+depth: 12
+num_heads: 12
+output_layers: [3, 5, 7, 11]

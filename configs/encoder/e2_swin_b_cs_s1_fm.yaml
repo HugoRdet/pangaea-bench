@@ -1,0 +1,18 @@
+# E2 Part A, FLOPs-matched twin of e2_swin_b_cs_s1: stage-3 depth (the stride-16 stage, 5th level) cut 18 -> 13 so that encoder+decoder GFLOPs at 256 px match e2_swin_b_cs (50.4 vs 49.9). Otherwise e2_swin_b_cs with two finer stages prepended, at stride 1
+# (32 wide, 2 blocks) and stride 2 (64 wide, 2 blocks), head dim 32 as in Swin-B. The stem is
+# a single 3x3 conv (32) + 1x1 at stride 1; the Swin-B stages at strides 4-32 are unchanged.
+# 6 levels, strides 1/2/4/8/16/32.
+_target_: pangaea.encoders.ladder_encoders.HierLadder
+encoder_weights: null
+download_url: null
+input_bands: ${dataset.bands}
+input_size: ${dataset.img_size}
+stem: convstem
+stem_stride: 1
+stem_channels: [32]
+stem_strides: [1]
+mixer: attn
+window_size: 8
+dims: [32, 64, 128, 256, 512, 1024]
+depths: [2, 2, 2, 2, 13, 2]
+num_heads: [1, 2, 4, 8, 16, 32]
